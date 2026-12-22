@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Levelled</title>
+<style>
+:root{--bg:#eef1f6;--card:#fff;--ink:#17213a;--dim:#5d6780;--line:#d5dbe7;--go:#3346d3;--xp:#f2a900;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#121729;--card:#1b2239;--ink:#eef1fa;--dim:#9da7c2;--line:#303955;--go:#8d9bff}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 ui-rounded,"SF Pro Rounded",system-ui,sans-serif;padding:env(safe-area-inset-top) 0 90px}
+main{max-width:520px;margin:auto;padding:16px}h1{font-size:44px;margin:4px 0;line-height:1}h2{font-size:18px;margin:24px 0 8px}
+.card{background:var(--card);border-radius:14px;padding:4px 14px}.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:11px 0;border-bottom:1px solid var(--line)}.row:last-child{border:0}
+small{color:var(--dim);display:block}.bar{height:14px;background:var(--line);border-radius:9px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:var(--xp)}
+input,select,button{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:10px;min-width:0}
+button{background:var(--go);color:var(--bg);border:0;font-weight:700}button.q{background:none;color:var(--go);padding:6px}
+form{display:grid;grid-template-columns:1fr 1fr;gap:8px}form .w{grid-column:1/-1}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;color:var(--dim);padding:14px 0}nav button[aria-current=true]{color:var(--go)}
+svg{width:100%;height:110px;overflow:visible}svg.pic{width:80px;height:64px;flex:none}
+</style></head><body><main id="m"></main><nav id="n"></nav>
+<script>
+const KEY='levelled-v1';
+let S={unit:'metric',protein:0,target:0,foods:[],log:[],sets:[],body:[],habits:[],done:{}};
+try{Object.assign(S,JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
+let tab='Today',pickEx='',pickM='weight';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const day=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Could not save. Check browser storage settings.')}render()};
+// stored in kg and cm, converted for display
+const fac=k=>S.unit==='metric'?1:k==='weight'?2.20462:0.393701;
+const unit=k=>k==='weight'?(S.unit==='metric'?'kg':'lb'):(S.unit==='metric'?'cm':'in');
+const show=(v,k='weight')=>+(v*fac(k)).toFixed(1);
+const PARTS=['weight','waist','chest','hips','arm','thigh'];
+
+function stats(){
+  const days={},add=(d,x)=>days[d]=(days[d]||0)+x;
+  const protein={};
+  S.log.forEach(f=>protein[f.d]=(protein[f.d]||0)+f.p);
+  Object.keys(protein).forEach(d=>add(d,10+(S.protein&&protein[d]>=S.protein?20:0)));
+  new Set(S.sets.map(s=>s.d)).forEach(d=>add(d,30));
+  new Set(S.body.map(b=>b.d)).forEach(d=>add(d,10));
+  Object.entries(S.done).forEach(([d,a])=>a.length&&add(d,10*a.length));
+  const best={};let prs=0;
+  [...S.sets].sort((a,b)=>a.d.localeCompare(b.d)).forEach(s=>{if(best[s.ex]&&s.w>best[s.ex]){prs++;add(s.d,25)}best[s.ex]=Math.max(best[s.ex]||0,s.w)});
+  const xp=Object.values(days).reduce((a,b)=>a+b,0);
+  let level=1,need=100,left=xp;while(left>=need){left-=need;level++;need+=50}
+  let streak=0,d=new Date();if(!days[day(d)])d.setDate(d.getDate()-1);
+  while(days[day(d)]){streak++;d.setDate(d.getDate()-1)}
+  return{xp,level,need,left,streak,prs,workouts:new Set(S.sets.map(s=>s.d)).size,protein:protein[day()]||0};
+}
+const chart=pts=>{if(pts.length<2)return'<p><small>Log on two different days to see a chart.</small></p>';
+  const v=pts.map(p=>p[1]),lo=Math.min(...v),r=Math.max(...v)-lo||1;
+  return`<svg viewBox="0 0 300 100" preserveAspectRatio="none" role="img" aria-label="Progress chart"><polyline fill="none" stroke="var(--go)" stroke-width="3" vector-effect="non-scaling-stroke" points="${v.map((y,i)=>`${i*300/(v.length-1)},${95-(y-lo)/r*90}`).join(' ')}"/></svg><div class="row"><small>${pts[0][0]}: ${v[0]}</small><small>${pts.at(-1)[0]}: ${v.at(-1)}</small></div>`};
+const card=(rows,empty)=>`<div class="card">${rows.join('')||`<div class="row"><small>${empty}</small></div>`}</div>`;
+const row=(a,b,right='')=>`<div class="row"><div>${a}<small>${b}</small></div><div>${right}</div></div>`;
+const del=(list,i)=>`<button class="q" data-del="${list}:${i}" aria-label="Delete">✕</button>`;
+const inp=(n,p,extra='')=>`<input name="${n}" placeholder="${p}" aria-label="${p}" ${extra}>`;
+const num=(n,p,extra='required')=>inp(n,p,`type="number" step="any" min="0" inputmode="decimal" ${extra}`);
+
+// name|sets|head x,y|body|equipment
+const PLANS={
+'Upper body':`Barbell Bench Press|4 × 6-8|22,48|M28 52H58L70 60V75M35 52L40 40V28|M20 57H62M25 57V75M58 57V75M28 28H52M30 22V34M50 22V34
+Weighted Pull-Up|3 × 6-10|50,20|M38 10L42 30L50 28L58 30L62 10M50 28V52L44 66M50 52L56 66|M25 10H75M46 56H54V64H46Z
+Dumbbell Shoulder Press|3 × 8-12|50,22|M50 29V52L42 75M50 52L58 75M50 32L36 34V14M50 32L64 34V14|M29 14H43M57 14H71
+Barbell Bent-Over Row|4 × 6-8|72,28|M66 34L40 44L48 58L42 75M40 44L32 58L34 75M62 36L52 40L58 52|M50 52a6 6 0 1 0 12 0a6 6 0 1 0-12 0
+Full Plank|3 × 1 min|76,42|M70 48L20 66L14 75M70 48L68 73H80|M5 76H95`,
+'Upper body hypertrophy':`Dumbbell Incline Bench Press|3 × 8-12|30,31|M34 37L54 58H68V75M42 45L46 30V16|M26 40L52 65H66M52 65V75M39 16H53
+Cable Lat Pulldown|4 × 10-12|50,28|M50 35V58H66V75M50 38L36 34L30 16M50 38L64 34L70 16|M22 16H78M50 4V16M38 62H60M48 62V75
+Dumbbell Lateral Raise|3 × 12-15|50,17|M50 24V50L42 75M50 50L58 75M50 28L20 30M50 28L80 30|M20 25V35M80 25V35
+Cable Tricep Pushdown|3 × 12-15|44,18|M44 25L46 50L40 75M46 50L52 75M45 29L48 42L60 52|M80 4V75M80 6L60 52M55 52H65
+Dumbbell Curl|3 × 12-15|48,16|M48 23V50L42 75M48 50L54 75M48 27L49 43L63 32|M60 27L67 37
+Barbell Close Grip Incline Bench Press|3 × 8-10|30,31|M34 37L54 58H68V75M42 45L52 36L46 18|M26 40L52 65H66M52 65V75M38 18H54M38 12V24M54 12V24
+Dumbbell Shoulder Press (Neutral Grip)|3 × 8-10|46,24|M46 31V55H62V75M46 34L56 30L52 12|M36 58H58M48 58V75M45 12H59`,
+'Functional fitness':`Medicine Ball Slam|4 × 10|58,30|M52 36L40 50L52 62L46 75M40 50L32 62L34 75M52 38L66 54|M62 62a8 8 0 1 0 16 0a8 8 0 1 0-16 0
+Kettlebell Swing (American)|3 × 8-10|46,20|M46 27V50L40 75M46 50L54 75M46 31L58 22L56 10|M50 6a6 6 0 1 0 12 0a6 6 0 1 0-12 0
+Hollow Body Hold|3 × 1 min|24,52|M30 58Q45 76 60 68L86 56M32 58L10 46|M5 76H95`,
+'Legs':`Dumbbell Goblet Squat|3 × 10-12|48,20|M46 27L40 50L62 54L54 75M40 50L58 58L44 75M46 32L52 44L58 34|M56 28H62V40H56Z
+Dumbbell Single-Leg Romanian Deadlift|3 × 8-10|74,32|M68 36L46 40L48 75M46 40L14 34M64 37V56|M58 56H70
+Dumbbell Romanian Deadlift|3 × 8-10|70,26|M64 31L40 42L46 58L44 75M60 33L58 58|M51 58H65
+Dumbbell Step-Up|3 × 12-15|46,14|M46 21V44L64 48V62M46 44L38 75M46 25V46|M56 62H86V75H56ZM40 46H52
+Dumbbell Standing Calf Raise|3 × 12-15|50,12|M50 19V46V68L58 73M50 23L56 34V47|M50 47H62M54 74H68
+Clamshells|3 × 15|18,54|M24 60L48 66L68 54L76 70M48 66L70 68L78 72|M5 76H95`,
+'Legs and conditioning':`Barbell Squat|4 × 5-8|52,18|M48 25L38 50L60 54L52 75M48 28L56 34L50 24|M38 26a8 8 0 1 0 16 0a8 8 0 1 0-16 0
+Dumbbell Bulgarian Split Squat|3 × 8-10|54,16|M52 23L48 48L66 54L64 75M48 48L38 68L18 54M52 27V50|M8 54H28M18 54V75M46 50H58
+Machine Seated Leg Press|4 × 10-12|24,32|M27 38L34 62L52 44L72 46M28 42L42 62|M18 36L30 68H46M70 32L80 62
+Double Kettlebell Deadlift|3 × 10-12|66,24|M61 30L38 46L54 56L48 75M58 33L56 62|M50 67a7 7 0 1 0 14 0a7 7 0 1 0-14 0
+Machine Leg Extension|3 × 8-10|32,18|M32 25L34 50H58L80 46M32 30L42 48|M24 22L27 55H60M40 55V75M80 40V52
+Machine Seated Leg Curl|3 × 8-10|32,18|M32 25L34 50H60L48 70M32 30L42 48|M24 22L27 55H52M36 55V75M44 72L54 74
+Machine Seated Hip Abduction|3 × 8-10|50,16|M50 23V46M50 46L22 56V75M50 46L78 56V75M50 28L40 46M50 28L60 46|M38 50H62M50 50V75M16 50V64M84 50V64
+Machine Seated Hip Adduction|3 × 8-10|50,16|M50 23V46M50 46L40 58V75M50 46L60 58V75M50 28L36 46M50 28L64 46|M36 50H64M50 62V75M46 52V64M54 52V64`};
+const pic=(h,b,q)=>{const[x,y]=h.split(',');return`<svg class="pic" viewBox="0 0 100 80" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${q}" stroke="var(--go)" stroke-width="2.5"/><g stroke="currentColor" stroke-width="3"><circle cx="${x}" cy="${y}" r="6"/><path d="${b}"/></g></svg>`};
+let plan='Upper body',pre='';
+const planView=()=>`<h2>My workouts</h2><select id="pl" aria-label="Workout">${Object.keys(PLANS).map(k=>`<option ${k===plan?'selected':''}>${k}</option>`).join('')}</select>${card(PLANS[plan].split('\n').map(l=>{const[n,r,h,b,q]=l.split('|'),done=S.sets.filter(x=>x.d===day()&&x.ex===n).length;return`<div class="row">${pic(h,b,q)}<div style="flex:1">${n}<small>${r}${done?` (${done} logged today)`:''}</small></div><button data-ex="${n}">Log</button></div>`}))}`;
+const views={
+Today(){const s=stats(),t=day(),done=S.done[t]||[];
+  const week=new Date();week.setDate(week.getDate()-6);
+  const q=(n,ok,xp)=>row((ok?'✅ ':'⬜ ')+n,'+'+xp+' XP');
+  const badges=[['First lift',s.workouts>=1],['10 workouts',s.workouts>=10],['First personal best',s.prs>=1],['7-day streak',s.streak>=7],['30-day streak',s.streak>=30],['Level 10',s.level>=10]];
+  return`<h1>Level ${s.level}</h1><div class="bar"><i style="width:${s.left/s.need*100}%"></i></div><small>${s.left} of ${s.need} XP to next level. Streak: ${s.streak} day${s.streak===1?'':'s'} 🔥</small>
+  <h2>Daily quests</h2>${card([q('Log your food',S.log.some(f=>f.d===t),10),
+    S.protein?q(`Protein ${Math.round(s.protein)} / ${S.protein} g`,s.protein>=S.protein,20):'',
+    q('Log a lift',S.sets.some(x=>x.d===t),30),
+    q('Measure once this week',S.body.some(b=>b.d>=day(week)),10),
+    ...S.habits.map((h,i)=>row(esc(h),'+10 XP',`<button class="q" data-habit="${esc(h)}">${done.includes(h)?'✅ Done':'Mark done'}</button>${del('habits',i)}`))])}
+  <h2>Add your own goal</h2><form data-f="habit">${inp('name','e.g. Walk 8,000 steps','required class="w"')}<button class="w">Add goal</button></form>
+  <h2>Badges</h2>${card(badges.map(([n,ok])=>row((ok?'🏆 ':'🔒 ')+n,ok?'Earned':'Locked')))}
+  <h2>Settings</h2><form data-f="settings"><select name="unit" aria-label="Units"><option value="metric">kg / cm</option><option value="imperial" ${S.unit==='imperial'?'selected':''}>lb / in</option></select>${num('protein','Protein goal (g)',`value="${S.protein||''}"`)}${num('target',`Target weight (${unit('weight')})`,`class="w" value="${S.target?show(S.target):''}"`)}<button class="w">Save settings</button></form>
+  <p><button class="q" id="exp">Export backup</button> <label class="q">Restore backup <input type="file" id="imp" accept=".json"></label></p>`},
+Food(){const t=S.log.map((f,i)=>[f,i]).filter(([f])=>f.d===day()),sum=k=>Math.round(t.reduce((a,[f])=>a+f[k],0));
+  return`<h1>${sum('k')} kcal</h1><small>Protein ${sum('p')} g, carbs ${sum('c')} g, fat ${sum('f')} g</small>
+  <h2>My foods</h2>${card(S.foods.map((f,i)=>row(esc(f.n),`${f.k} kcal, ${f.p} g protein`,`<button data-eat="${i}">Add</button>${del('foods',i)}`)),'Save a food below, then add it with one tap.')}
+  <h2>New food (per serving)</h2><form data-f="food">${inp('n','Food name','required class="w"')}${num('k','Calories')}${num('p','Protein (g)')}${num('c','Carbs (g)')}${num('f','Fat (g)')}<button class="w">Save food</button></form>
+  <h2>Eaten today</h2>${card(t.map(([f,i])=>row(esc(f.n),f.k+' kcal',del('log',i))),'Nothing logged yet.')}`},
+Lift(){const names=[...new Set(S.sets.map(s=>s.ex))].sort();if(!names.includes(pickEx))pickEx=names.at(-1)||'';
+  const mine=S.sets.map((s,i)=>[s,i]).filter(([s])=>s.ex===pickEx).sort((a,b)=>a[0].d.localeCompare(b[0].d));
+  const by={};mine.forEach(([s])=>by[s.d]=Math.max(by[s.d]||0,show(s.w)));
+  return`${planView()}<h2 id="lf">Log a set</h2><small>Use weight 0 for bodyweight. For timed holds, enter seconds as reps.</small><form data-f="set">${inp('ex','Exercise','required class="w" list="ex" value="'+esc(pre||pickEx)+'"')}<datalist id="ex">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>${num('w',`Weight (${unit('weight')})`)}${num('r','Reps')}<button class="w">Log set</button></form>
+  ${pickEx?`<h2>Progress</h2><select id="pe" aria-label="Exercise">${names.map(n=>`<option ${n===pickEx?'selected':''}>${esc(n)}</option>`).join('')}</select>${chart(Object.entries(by))}${card(mine.reverse().slice(0,15).map(([s,i])=>row(`${show(s.w)} ${unit('weight')} × ${s.r}`,s.d,del('sets',i))))}`:''}`},
+Body(){const all=S.body.map((b,i)=>[b,i]).sort((a,b)=>a[0].d.localeCompare(b[0].d));
+  const pts=all.filter(([b])=>b[pickM]).map(([b])=>[b.d,show(b[pickM],pickM)]);
+  const goal=S.target&&pickM==='weight'&&pts.length?`<p>${Math.abs(show(S.target)-pts.at(-1)[1]).toFixed(1)} ${unit('weight')} from your target</p>`:'';
+  return`<h2>New measurements</h2><form data-f="body">${PARTS.map(p=>num(p,`${p[0].toUpperCase()+p.slice(1)} (${unit(p)})`,'')).join('')}<button class="w">Save measurements</button></form>
+  <h2>Progress</h2><select id="pm" aria-label="Measurement">${PARTS.map(p=>`<option ${p===pickM?'selected':''}>${p}</option>`).join('')}</select>${goal}${chart(pts)}
+  ${card(all.reverse().map(([b,i])=>row(b.d,PARTS.filter(p=>b[p]).map(p=>`${p} ${show(b[p],p)} ${unit(p)}`).join(', '),del('body',i))),'No measurements yet.')}`}
+};
+function render(){$('m').innerHTML=views[tab]();
+  $('n').innerHTML=Object.keys(views).map(v=>`<button data-tab="${v}" aria-current="${v===tab}">${v}</button>`).join('')}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset,t=day();
+  if(d.tab){tab=d.tab;render();scrollTo(0,0)}
+  if(d.ex){pre=pickEx=d.ex;render();$('lf').scrollIntoView()}
+  if(d.eat){S.log.push({...S.foods[d.eat],d:t});save()}
+  if(d.habit){const a=S.done[t]||[];S.done[t]=a.includes(d.habit)?a.filter(x=>x!==d.habit):[...a,d.habit];save()}
+  if(d.del&&confirm('Delete this?')){const[l,i]=d.del.split(':');S[l].splice(i,1);save()}
+  if(b.id==='exp'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='levelled-backup-'+t+'.json';a.click()}
+});
+document.addEventListener('change',e=>{const x=e.target;
+  if(x.id==='pl'){plan=x.value;render()}
+  if(x.id==='pe'){pre='';pickEx=x.value;render()}
+  if(x.id==='pm'){pickM=x.value;render()}
+  if(x.id==='imp'&&x.files[0])x.files[0].text().then(s=>{const n=JSON.parse(s);if(!Array.isArray(n.log)||!Array.isArray(n.sets))throw 0;if(confirm('Replace current data with this backup?')){Object.assign(S,n);save()}}).catch(()=>alert('That file is not a Levelled backup.'))
+});
+document.addEventListener('submit',e=>{e.preventDefault();const f=e.target,v=Object.fromEntries(new FormData(f)),k=f.dataset.f,d=day();
+  if(k==='food')S.foods.push({n:v.n.trim(),k:+v.k,p:+v.p,c:+v.c,f:+v.f});
+  if(k==='set'){pre='';pickEx=v.ex.trim();if(!pickEx)return;S.sets.push({d,ex:pickEx,w:v.w/fac('weight'),r:+v.r})}
+  if(k==='body'){const b={d};PARTS.forEach(p=>v[p]&&(b[p]=v[p]/fac(p)));if(Object.keys(b).length<2)return;S.body.push(b)}
+  if(k==='habit'){const n=v.name.trim();if(!n||S.habits.includes(n))return;S.habits.push(n)}
+  if(k==='settings'){const target=v.target/fac('weight');S.unit=v.unit;S.protein=+v.protein;S.target=target}
+  save()});
+render();
+</script></body></html>
